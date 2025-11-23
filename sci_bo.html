@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>다이사이 (Sic Bo) - Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #111827; user-select: none; -webkit-tap-highlight-color: transparent; }
+        
+        /* 스크롤바 숨기기 (모바일 깔끔함 유지) */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+
+        /* 터치 반응 속도 최적화 */
+        button, .bet-cell { touch-action: manipulation; }
+
+        /* 주사위 스타일 */
+        .dice {
+            width: 64px; height: 64px;
+            background: #f3f4f6; border-radius: 12px;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 4px 0 #9ca3af; border: 2px solid #1f2937;
+            padding: 4px;
+            transition: transform 0.1s;
+        }
+        .rolling { animation: shake 0.3s infinite; }
+        
+        @keyframes shake {
+            0% { transform: translate(1px, 1px) rotate(0deg); }
+            25% { transform: translate(-2px, -2px) rotate(-2deg); }
+            50% { transform: translate(2px, 2px) rotate(2deg); }
+            75% { transform: translate(-1px, 1px) rotate(0deg); }
+            100% { transform: translate(1px, -2px) rotate(-1deg); }
+        }
+
+        /* 베팅 그리드 */
+        .bet-grid { display: grid; gap: 6px; padding: 0 4px; }
+        .bet-cell {
+            position: relative;
+            background-color: #374151; color: white;
+            border-radius: 8px; text-align: center;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            min-height: 54px; cursor: pointer; transition: transform 0.1s, background-color 0.2s;
+            box-shadow: 0 3px 0 #1f2937; overflow: visible; /* 플로팅 텍스트를 위해 visible */
+        }
+        .bet-cell:active { transform: translateY(3px); box-shadow: 0 0 0 #1f2937; }
+        .bet-cell.winner { border: 2px solid #fbbf24; z-index: 10; }
+        
+        /* 칩 뱃지 */
+        .chip-badge {
+            position: absolute; top: -5px; right: -5px;
+            background: #ef4444; color: white;
+            font-size: 10px; font-weight: bold;
+            padding: 2px 6px; border-radius: 10px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.5); border: 1px solid white;
+            z-index: 20;
+        }
+
+        /* 칩 버튼 */
+        .chip-btn {
+            width: 48px; height: 48px; border-radius: 50%;
+            border: 2px dashed rgba(255,255,255,0.3);
+            display: flex; align-items: center; justify-content: center;
+            font-weight: bold; font-size: 11px; color: white;
+            transition: all 0.2s; background: #4b5563; flex-shrink: 0;
+        }
+        .chip-btn.selected {
+            border: 2px solid #fbbf24; transform: scale(1.15);
+            background: #1f2937; box-shadow: 0 0 8px #fbbf24;
+        }
+
+        /* 히스토리 볼 */
+        .history-ball {
+            width: 26px; height: 26px; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 10px; font-weight: bold; color: white; margin-right: 4px; flex-shrink: 0;
+        }
+        
+        /* 승리 시 플로팅 텍스트 애니메이션 */
+        @keyframes floatUp {
+            0% { transform: translate(-50%, 0); opacity: 1; }
+            100% { transform: translate(-50%, -30px); opacity: 0; }
+        }
+        .float-win {
+            position: absolute; left: 50%; top: -10px;
+            transform: translateX(-50%);
+            color: #4ade80; /* green-400 */
+            font-weight: 900; font-size: 16px;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+            pointer-events: none;
+            animation: floatUp 1.2s ease-out forwards;
+            z-index: 30;
+            white-space: nowrap;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col text-white overflow-hidden">
+
+    <div class="bg-gray-800 p-3 shadow-md z-10">
+        <div class="flex justify-between items-center mb-2">
+            <h1 class="text-lg font-bold text-yellow-400 tracking-tight">🎲 다이사이 <span class="text-xs text-gray-500 font-normal">Pro</span></h1>
+            <div class="bg-gray-900 px-3 py-1 rounded-lg border border-gray-600 flex items-center">
+                <span class="text-[10px] text-gray-400 mr-2">CREDIT</span>
+                <span id="balanceDisplay" class="font-mono font-bold text-green-400 text-lg">1,000</span>
+            </div>
+        </div>
+        <div id="historyContainer" class="flex overflow-x-auto no-scrollbar items-center h-8 bg-gray-900 rounded px-2 border border-gray-700">
+            <span class="text-[10px] text-gray-500 mr-2 whitespace-nowrap">HISTORY</span>
+        </div>
+    </div>
+
+    <div class="flex-1 overflow-y-auto no-scrollbar pb-44 bg-gray-900">
+        
+        <div class="flex flex-col items-center py-6 space-y-3 bg-gray-800 rounded-b-3xl shadow-lg mb-4">
+            <div class="flex space-x-4">
+                <div class="dice" id="dice1"></div>
+                <div class="dice" id="dice2"></div>
+                <div class="dice" id="dice3"></div>
+            </div>
+            
+            <div class="text-center w-full px-4">
+                <div id="gameMessage" class="h-7 text-sm font-bold text-white flex items-center justify-center">
+                    베팅을 시작하세요!
+                </div>
+                <div id="detailMessage" class="h-5 text-xs text-gray-400 leading-tight truncate">
+                    원하는 칩을 선택하고 베팅 판을 클릭하세요.
+                </div>
+            </div>
+        </div>
+
+        <div class="bet-grid max-w-md mx-auto w-full px-3 pb-4">
+            
+            <div class="grid grid-cols-4 gap-2 mb-2">
+                <div class="bet-cell bg-blue-600" onclick="placeBet('SMALL')">
+                    <span class="text-lg font-black">소</span>
+                    <span class="text-[9px] opacity-80">4-10 (1:1)</span>
+                </div>
+                <div class="bet-cell bg-teal-600" onclick="placeBet('EVEN')">
+                    <span class="text-lg font-black">짝</span>
+                    <span class="text-[9px] opacity-80">Even (1:1)</span>
+                </div>
+                <div class="bet-cell bg-teal-600" onclick="placeBet('ODD')">
+                    <span class="text-lg font-black">홀</span>
+                    <span class="text-[9px] opacity-80">Odd (1:1)</span>
+                </div>
+                <div class="bet-cell bg-red-600" onclick="placeBet('BIG')">
+                    <span class="text-lg font-black">대</span>
+                    <span class="text-[9px] opacity-80">11-17 (1:1)</span>
+                </div>
+            </div>
+
+            <div class="mb-2">
+                   <div class="bet-cell bg-purple-600 mb-1" onclick="placeBet('ANY_TRIPLE')">
+                    <div class="flex items-center justify-center space-x-2">
+                        <span class="text-sm font-bold">ANY TRIPLE (모든 트리플)</span>
+                        <span class="text-xs bg-black bg-opacity-30 px-2 rounded">24x</span>
+                    </div>
+                </div>
+                <div class="grid grid-cols-6 gap-1">
+                    <div class="bet-cell bg-yellow-700" onclick="placeBet('TRIPLE_1')"><span class="text-xs font-bold">111</span><span class="text-[8px] text-yellow-200">150x</span></div>
+                    <div class="bet-cell bg-yellow-700" onclick="placeBet('TRIPLE_2')"><span class="text-xs font-bold">222</span><span class="text-[8px] text-yellow-200">150x</span></div>
+                    <div class="bet-cell bg-yellow-700" onclick="placeBet('TRIPLE_3')"><span class="text-xs font-bold">333</span><span class="text-[8px] text-yellow-200">150x</span></div>
+                    <div class="bet-cell bg-yellow-700" onclick="placeBet('TRIPLE_4')"><span class="text-xs font-bold">444</span><span class="text-[8px] text-yellow-200">150x</span></div>
+                    <div class="bet-cell bg-yellow-700" onclick="placeBet('TRIPLE_5')"><span class="text-xs font-bold">555</span><span class="text-[8px] text-yellow-200">150x</span></div>
+                    <div class="bet-cell bg-yellow-700" onclick="placeBet('TRIPLE_6')"><span class="text-xs font-bold">666</span><span class="text-[8px] text-yellow-200">150x</span></div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-6 gap-1 mb-2">
+                <div class="bet-cell bg-pink-600" onclick="placeBet('PAIR_1')"><span class="text-xs font-bold">1-1</span><span class="text-[8px] text-pink-200">8x</span></div>
+                <div class="bet-cell bg-pink-600" onclick="placeBet('PAIR_2')"><span class="text-xs font-bold">2-2</span><span class="text-[8px] text-pink-200">8x</span></div>
+                <div class="bet-cell bg-pink-600" onclick="placeBet('PAIR_3')"><span class="text-xs font-bold">3-3</span><span class="text-[8px] text-pink-200">8x</span></div>
+                <div class="bet-cell bg-pink-600" onclick="placeBet('PAIR_4')"><span class="text-xs font-bold">4-4</span><span class="text-[8px] text-pink-200">8x</span></div>
+                <div class="bet-cell bg-pink-600" onclick="placeBet('PAIR_5')"><span class="text-xs font-bold">5-5</span><span class="text-[8px] text-pink-200">8x</span></div>
+                <div class="bet-cell bg-pink-600" onclick="placeBet('PAIR_6')"><span class="text-xs font-bold">6-6</span><span class="text-[8px] text-pink-200">8x</span></div>
+            </div>
+
+            <div class="grid grid-cols-6 gap-1 mb-4">
+                <div class="bet-cell bg-green-700" onclick="placeBet('DICE_1')"><span class="text-lg font-bold">1</span><span class="text-[8px] opacity-70">1:1~3</span></div>
+                <div class="bet-cell bg-green-700" onclick="placeBet('DICE_2')"><span class="text-lg font-bold">2</span><span class="text-[8px] opacity-70">1:1~3</span></div>
+                <div class="bet-cell bg-green-700" onclick="placeBet('DICE_3')"><span class="text-lg font-bold">3</span><span class="text-[8px] opacity-70">1:1~3</span></div>
+                <div class="bet-cell bg-green-700" onclick="placeBet('DICE_4')"><span class="text-lg font-bold">4</span><span class="text-[8px] opacity-70">1:1~3</span></div>
+                <div class="bet-cell bg-green-700" onclick="placeBet('DICE_5')"><span class="text-lg font-bold">5</span><span class="text-[8px] opacity-70">1:1~3</span></div>
+                <div class="bet-cell bg-green-700" onclick="placeBet('DICE_6')"><span class="text-lg font-bold">6</span><span class="text-[8px] opacity-70">1:1~3</span></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="fixed bottom-0 w-full bg-gray-800 border-t border-gray-700 pb-safe z-30 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.3)]">
+        <div class="flex justify-between px-4 py-2 bg-gray-800 overflow-x-auto no-scrollbar space-x-2">
+            <button class="chip-btn selected bg-gray-500" onclick="selectChip(10, this)">10</button>
+            <button class="chip-btn bg-blue-600" onclick="selectChip(50, this)">50</button>
+            <button class="chip-btn bg-purple-600" onclick="selectChip(100, this)">100</button>
+            <button class="chip-btn bg-yellow-600" onclick="selectChip(500, this)">500</button>
+            <button class="chip-btn bg-orange-600" onclick="selectChip(1000, this)">1k</button>
+            <button class="chip-btn bg-red-600 font-black text-[10px]" onclick="selectChip('ALL', this)">ALL</button>
+        </div>
+
+        <div class="grid grid-cols-4 gap-0 h-14">
+            <button onclick="undoLastBet()" class="col-span-1 bg-gray-700 hover:bg-gray-600 text-white font-bold text-xs border-r border-gray-600 flex flex-col items-center justify-center">
+                <span>↩</span><span>Undo</span>
+            </button>
+            <button onclick="clearAllBets()" class="col-span-1 bg-gray-700 hover:bg-gray-600 text-red-400 font-bold text-xs flex flex-col items-center justify-center">
+                <span>🗑️</span><span>Clear</span>
+            </button>
+            <button id="rollBtn" onclick="rollDice()" disabled class="col-span-2 bg-gradient-to-t from-green-700 to-green-600 hover:from-green-600 hover:to-green-500 disabled:from-gray-800 disabled:to-gray-900 disabled:text-gray-600 text-white font-black text-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] active:translate-y-0.5 transition-all">
+                ROLL
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- 설정 (영상 기준 배당) ---
+        const CONFIG = {
+            PAYOUTS: { 
+                SMALL: 1, BIG: 1, 
+                EVEN: 1, ODD: 1,
+                PAIR: 8,            // 2개 숫자 일치
+                ANY_TRIPLE: 24,     // 30 -> 24
+                SPECIFIC_TRIPLE: 150 // 180 -> 150
+            }
+        };
+
+        let state = {
+            balance: 1000, currentChip: 10, bets: {}, betHistoryStack: [], isRolling: false
+        };
+
+        // --- 주사위 SVG (점 모양) ---
+        function getDiceSVG(number) {
+            const dots = {
+                1: [{cx: 50, cy: 50}],
+                2: [{cx: 20, cy: 20}, {cx: 80, cy: 80}],
+                3: [{cx: 20, cy: 20}, {cx: 50, cy: 50}, {cx: 80, cy: 80}],
+                4: [{cx: 20, cy: 20}, {cx: 80, cy: 20}, {cx: 20, cy: 80}, {cx: 80, cy: 80}],
+                5: [{cx: 20, cy: 20}, {cx: 80, cy: 20}, {cx: 50, cy: 50}, {cx: 20, cy: 80}, {cx: 80, cy: 80}],
+                6: [{cx: 20, cy: 20}, {cx: 80, cy: 20}, {cx: 20, cy: 50}, {cx: 80, cy: 50}, {cx: 20, cy: 80}, {cx: 80, cy: 80}]
+            };
+            if (!dots[number]) return ''; // 안전장치
+            const circles = dots[number].map(d => `<circle cx="${d.cx}" cy="${d.cy}" r="9" fill="#111827"/>`).join('');
+            return `<svg viewBox="0 0 100 100" width="100%" height="100%">${circles}</svg>`;
+        }
+        
+        // --- 유틸리티 ---
+        function getTypeName(type) {
+             const map = {
+                'SMALL': '소', 'BIG': '대', 'EVEN': '짝', 'ODD': '홀', 'ANY_TRIPLE': '트리플(ALL)'
+            };
+            if (map[type]) return map[type];
+            if (type.startsWith('TRIPLE_')) return `${type.replace('TRIPLE_', '')}트리플`;
+            if (type.startsWith('PAIR_')) return `${type.replace('PAIR_', '')}페어`;
+            if (type.startsWith('DICE_')) return `${type.replace('DICE_', '')}개별`;
+            return type;
+        }
+
+        // --- UI 업데이트 ---
+        function updateBalanceUI() {
+            document.getElementById('balanceDisplay').textContent = state.balance.toLocaleString();
+            document.getElementById('balanceDisplay').classList.toggle('text-green-400', state.balance > 0);
+            document.getElementById('balanceDisplay').classList.toggle('text-red-400', state.balance <= 0);
+
+            if (state.balance <= 0 && Object.keys(state.bets).length === 0) {
+                showMessage('<span class="text-red-400">잔액 소진! 게임 종료.</span>');
+                document.getElementById('detailMessage').textContent = '새로고침하여 다시 시작하세요.';
+                document.getElementById('rollBtn').disabled = true;
+            }
+        }
+
+        function updateBetUI() {
+            document.querySelectorAll('.chip-badge').forEach(el => el.remove());
+            document.querySelectorAll('.bet-cell').forEach(el => el.classList.remove('ring-2', 'ring-yellow-400', 'ring-inset'));
+
+            for (const [type, amount] of Object.entries(state.bets)) {
+                if (amount > 0) {
+                    const el = document.querySelector(`[onclick="placeBet('${type}')"]`);
+                    if (el) {
+                        el.classList.add('ring-2', 'ring-yellow-400', 'ring-inset');
+                        const badge = document.createElement('div');
+                        badge.className = 'chip-badge';
+                        badge.textContent = amount >= 1000 ? (amount/1000).toFixed(1).replace('.0','')+'k' : amount.toLocaleString();
+                        el.appendChild(badge);
+                    }
+                }
+            }
+
+            const totalBet = Object.values(state.bets).reduce((a, b) => a + b, 0);
+            const rollBtn = document.getElementById('rollBtn');
+            rollBtn.disabled = totalBet === 0 || state.isRolling;
+            rollBtn.innerHTML = state.isRolling ? 
+                `<span class="animate-pulse">ROLLING...</span>` : 
+                (totalBet > 0 ? `ROLL <span class="text-sm font-normal text-green-100">(${totalBet.toLocaleString()})</span>` : "ROLL");
+        }
+        
+        function showMessage(msg, colorClass = "text-white") {
+            document.getElementById('gameMessage').innerHTML = `<span class="${colorClass}">${msg}</span>`;
+        }
+
+        // --- 베팅 로직 ---
+        function selectChip(amount, btnElement) {
+            state.currentChip = amount;
+            document.querySelectorAll('.chip-btn').forEach(b => b.classList.remove('selected'));
+            btnElement.classList.add('selected');
+        }
+
+        function placeBet(type) {
+            if (state.isRolling) return;
+
+            let betAmount = 0;
+            if (state.currentChip === 'ALL') {
+                const currentBetTotal = Object.values(state.bets).reduce((a, b) => a + b, 0);
+                let availableToBet = state.balance - currentBetTotal;
+                betAmount = Math.floor(availableToBet / 10) * 10;
+            } else {
+                betAmount = state.currentChip;
+            }
+
+            if (betAmount <= 0 || state.balance < betAmount) {
+                showMessage("잔액이 부족하거나 베팅 단위가 너무 작습니다.", "text-red-400");
+                return;
+            }
+
+            // 차감 및 베팅 기록
+            state.balance -= betAmount;
+            state.bets[type] = (state.bets[type] || 0) + betAmount;
+            state.betHistoryStack.push({ type: type, amount: betAmount });
+
+            showMessage("베팅 완료", "text-yellow-300");
+            document.getElementById('detailMessage').textContent = `${getTypeName(type)}에 ${betAmount.toLocaleString()} 칩 베팅`;
+            
+            updateBalanceUI();
+            updateBetUI();
+        }
+
+        function undoLastBet() {
+            if (state.isRolling || state.betHistoryStack.length === 0) return;
+            const lastBet = state.betHistoryStack.pop();
+            state.balance += lastBet.amount;
+            state.bets[lastBet.type] -= lastBet.amount;
+            if (state.bets[lastBet.type] <= 0) delete state.bets[lastBet.type];
+            showMessage("마지막 베팅 취소", "text-gray-400");
+            document.getElementById('detailMessage').textContent = `+${lastBet.amount.toLocaleString()} 칩 환불됨.`;
+            updateBalanceUI(); updateBetUI(); 
+        }
+
+        function clearAllBets() {
+            if (state.isRolling || Object.keys(state.bets).length === 0) return;
+            let totalRefund = Object.values(state.bets).reduce((a,b)=>a+b, 0);
+            state.balance += totalRefund;
+            state.bets = {}; state.betHistoryStack = [];
+            showMessage("베팅 전체 취소", "text-gray-400");
+            document.getElementById('detailMessage').textContent = `${totalRefund.toLocaleString()} 칩 환불됨.`;
+            updateBalanceUI(); updateBetUI(); 
+        }
+
+        // --- 게임 실행 로직 ---
+        function rollDice() {
+            const diceEls = [document.getElementById('dice1'), document.getElementById('dice2'), document.getElementById('dice3')];
+            
+            if (state.isRolling || Object.keys(state.bets).length === 0 || state.balance < 0) return;
+            state.isRolling = true;
+            updateBetUI(); 
+            
+            // 애니메이션 시작
+            diceEls.forEach(d => d.classList.add('rolling'));
+            
+            // 텀블링 애니메이션: 주사위 눈금을 빠르게 랜덤하게 변경
+            const tumbleInterval = setInterval(() => {
+                 diceEls.forEach(d => {
+                     d.innerHTML = getDiceSVG(Math.floor(Math.random() * 6) + 1);
+                 });
+             }, 100); 
+
+            showMessage("주사위 굴리는 중...", "text-yellow-400");
+            document.getElementById('detailMessage').textContent = '결과를 기다려주세요.';
+
+            // --- 결과 계산 ---
+            const d1 = Math.floor(Math.random() * 6) + 1;
+            const d2 = Math.floor(Math.random() * 6) + 1;
+            const d3 = Math.floor(Math.random() * 6) + 1;
+            const sum = d1 + d2 + d3;
+            const diceArr = [d1, d2, d3];
+            const isTriple = (d1 === d2 && d2 === d3);
+            
+            const currentBetsSnapshot = {...state.bets};
+            let totalProfit = 0; 
+            let detailedResults = []; 
+
+            setTimeout(() => {
+                clearInterval(tumbleInterval); // 텀블링 종료
+
+                // UI 멈춤
+                diceEls.forEach((d, i) => {
+                    d.classList.remove('rolling');
+                    d.innerHTML = getDiceSVG(diceArr[i]); // SVG로 주사위 눈금 표시
+                });
+
+                // 승패 계산 및 정산
+                for (const [type, betAmount] of Object.entries(currentBetsSnapshot)) {
+                    let multiplier = -1; // -1: 패배
+                    let betName = getTypeName(type);
+                    
+                    // 1. SMALL/BIG/EVEN/ODD (1:1 배당, 트리플 시 패배)
+                    if (type === 'SMALL' && sum >= 4 && sum <= 10 && !isTriple) multiplier = CONFIG.PAYOUTS.SMALL;
+                    else if (type === 'BIG' && sum >= 11 && sum <= 17 && !isTriple) multiplier = CONFIG.PAYOUTS.BIG;
+                    else if (type === 'EVEN' && sum % 2 === 0 && !isTriple) multiplier = CONFIG.PAYOUTS.EVEN; 
+                    else if (type === 'ODD' && sum % 2 !== 0 && !isTriple) multiplier = CONFIG.PAYOUTS.ODD;
+                    
+                    // 2. ANY TRIPLE
+                    else if (type === 'ANY_TRIPLE' && isTriple) multiplier = CONFIG.PAYOUTS.ANY_TRIPLE;
+                    
+                    // 3. SPECIFIC TRIPLE
+                    else if (type.startsWith('TRIPLE_')) {
+                        const target = parseInt(type.split('_')[1]);
+                        if (isTriple && d1 === target) multiplier = CONFIG.PAYOUTS.SPECIFIC_TRIPLE;
+                    }
+                    
+                    // 4. PAIR (두 개의 같은 숫자)
+                    else if (type.startsWith('PAIR_')) {
+                        const target = parseInt(type.split('_')[1]);
+                        // 두 개 이상 일치하면 승리
+                        if (diceArr.filter(x => x === target).length >= 2) multiplier = CONFIG.PAYOUTS.PAIR;
+                    }
+
+                    // 5. SINGLE DICE (1:1, 2:1, 3:1)
+                    else if (type.startsWith('DICE_')) {
+                        const target = parseInt(type.split('_')[1]);
+                        const count = diceArr.filter(x => x === target).length;
+                        if (count > 0) multiplier = count; 
+                    }
+
+                    // 정산 (원금 복구 + 순이익 추가)
+                    if (multiplier > 0) {
+                        const profit = betAmount * multiplier;
+                        state.balance += (betAmount + profit); 
+                        totalProfit += profit; 
+                        
+                        // 승리 플로팅 텍스트 추가
+                        const cell = document.querySelector(`[onclick="placeBet('${type}')"]`);
+                        if(cell) {
+                             cell.classList.add('winner');
+                             const floatText = document.createElement('div');
+                             floatText.className = 'float-win';
+                             floatText.textContent = `+${profit.toLocaleString()}`;
+                             cell.appendChild(floatText);
+                             
+                             setTimeout(() => {
+                                 cell.classList.remove('winner');
+                                 floatText.remove();
+                             }, 1200);
+                        }
+                        
+                        detailedResults.push(`<span class="text-green-400">${betName}: +${profit.toLocaleString()}</span>`);
+                    } else {
+                         totalProfit -= betAmount; 
+                         detailedResults.push(`<span class="text-red-400">${betName}: -${betAmount.toLocaleString()}</span>`);
+                    }
+                }
+                
+                // 베팅 초기화
+                state.bets = {};
+                state.betHistoryStack = [];
+                state.isRolling = false;
+                
+                updateBalanceUI();
+                updateBetUI();
+
+                // 결과 메시지
+                if (totalProfit > 0) {
+                    showMessage(`🎉 WIN! +${totalProfit.toLocaleString()} 칩 획득! (합계: ${sum})`, "text-green-400 font-bold");
+                } else if (totalProfit < 0) {
+                    showMessage(`😢 LOSE! 총 ${(-totalProfit).toLocaleString()} 칩 손실 (합계: ${sum})`, "text-red-400");
+                } else {
+                    showMessage(`DRAW! 총 변동 없음 (합계: ${sum})`, "text-gray-400");
+                }
+                
+                document.getElementById('detailMessage').innerHTML = detailedResults.join(' | ');
+
+                // 히스토리 추가
+                addHistory(sum, isTriple, d1, d2, d3);
+
+            }, 800);
+        }
+
+        function addHistory(sum, isTriple, d1, d2, d3) {
+            const container = document.getElementById('historyContainer');
+            const ball = document.createElement('div');
+            ball.className = 'history-ball';
+            ball.textContent = sum;
+
+            // 색상 결정 로직
+            if (isTriple) {
+                ball.classList.add('bg-green-600'); // 트리플
+            } else if (sum >= 11) {
+                ball.classList.add('bg-red-600'); // 대
+            } else {
+                ball.classList.add('bg-blue-600'); // 소
+            }
+
+            // 맨 앞에 추가
+            container.insertBefore(ball, container.children[1]); 
+            
+            // 20개 넘으면 삭제
+            if (container.children.length > 21) {
+                container.removeChild(container.lastChild);
+            }
+        }
+
+        // 초기화
+        window.onload = () => {
+             // 주사위 초기화
+             const diceEls = [document.getElementById('dice1'), document.getElementById('dice2'), document.getElementById('dice3')];
+             diceEls.forEach(d => d.innerHTML = getDiceSVG(1));
+             updateBalanceUI();
+             updateBetUI();
+        };
+    </script>
+</body>
+</html>
